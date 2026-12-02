@@ -897,7 +897,7 @@ body:has(#v-editor.active) .side-nav-item { justify-content: center; padding: 12
 <div id="toast"></div>
 <script>
 // ===== ブログエディター（第1段階） =====
-var APP_VERSION = 'v2.14.1（2026-10-29 種類の呼び名を「塾長ノート」にそろえた）';
+var APP_VERSION = 'v2.15.0（2026-12-02 WordPressプレビューを新しいタブで開く）';
 var GAS_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycby9v4PW9op-Nx58BaRsGwk__KWzLecZtNQR7N5lu_N9O3nKQYRQhubBlQAQLf1WytWHWw/exec';
 var GAS_URL = (new URLSearchParams(location.search).get('gas')) || GAS_URL_DEFAULT;
 var STEP_NAMES = ['原稿入力中', '編集中', '編集中', '編集中', '仕上げチェック中', '送信準備中'];
@@ -2165,14 +2165,89 @@ var PV_FALLBACK_LINKS = ['/wp-content/themes/swell/build/css/swell-icons.css', '
 var pvKit = null, pvKitLoading = false, pvWidth = 'pc';
 // ブログカードの写真の代わり（灰色の四角）。SWELL のカードは data-type="type1" で枠が付く（実際の記事で確かめた 2026-10-27）
 var PV_GRAY = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22180%22%3E%3Crect width=%22100%25%22 height=%22100%25%22 fill=%22%23e5e7eb%22/%3E%3C/svg%3E';
+// v2.15.0（2026-12-02 川上さん「プレビューを新しいタブで開くのをデフォルトに。戻るボタンでエディターに戻れない」）：
+// 新しいタブ（名前 be-preview。2回目からは同じタブを使い直す）に出す。タブで直した文字は、このエディターの同じ記事に入れる。
+// ポップアップが止められて開けないときだけ、今までどおり画面の中（m-preview）に出す
+var pvWin = null, pvTabId = null;
 function openPreview() {
   if (!cur) return;
-  openModal('m-preview'); renderPreview();
+  var w = null; try { w = window.open('', 'be-preview'); } catch (e) { w = null; }
+  if (w && pvBuildTab(w)) { pvWin = w; pvTabId = cur.id; try { w.focus(); } catch (e) { } }
+  else { pvWin = null; pvTabId = null; openModal('m-preview'); }
+  renderPreview();
   if (!pvKit && !pvKitLoading) {
-    pvKitLoading = true; document.getElementById('pvState').textContent = 'サイトのデザインを読み込んでいます…';
-    api('previewKit').then(function (j) { pvKitLoading = false; pvKit = j; document.getElementById('pvState').textContent = j.error ? j.error + '（簡易のデザインで表示しています）' : ''; if (document.getElementById('m-preview').classList.contains('show')) renderPreview(); })
-      .catch(function (e) { pvKitLoading = false; document.getElementById('pvState').textContent = 'サイトのデザインを読み込めませんでした（' + netMsg(e) + '）。簡易のデザインで表示しています'; });
+    pvKitLoading = true; pvSetState('サイトのデザインを読み込んでいます…');
+    api('previewKit').then(function (j) { pvKitLoading = false; pvKit = j; pvSetState(j.error ? j.error + '（簡易のデザインで表示しています）' : ''); renderPreview(); })
+      .catch(function (e) { pvKitLoading = false; pvSetState('サイトのデザインを読み込めませんでした（' + netMsg(e) + '）。簡易のデザインで表示しています'); });
   }
+}
+function pvTabAlive() { try { return !!(pvWin && !pvWin.closed && pvWin.document.getElementById('pvFrame')); } catch (e) { return false; } }
+function pvSetState(msg) {
+  var a = document.getElementById('pvState'); if (a) a.textContent = msg;
+  if (pvTabAlive()) { try { pvWin.document.getElementById('pvState').textContent = msg; } catch (e) { } }
+}
+/** プレビュー用のタブの中身（上の帯＋iframe）。同じタブを使い直すときは作り直さない */
+function pvBuildTab(w) {
+  try {
+    var d = w.document;
+    if (!d.getElementById('pvFrame')) {
+      d.open();
+      d.write('<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WordPressプレビュー</title><style>' +
+        'html,body{margin:0;height:100%}body{display:flex;flex-direction:column;font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;background:#f3f4f6;color:#111827}' +
+        '.pv-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 14px;background:#fff;border-bottom:1px solid #e5e7eb;font-size:13px}' +
+        '.pv-head h1{font-size:15px;margin:0}.muted{color:#6b7280}#pvState{color:#2271b1;flex:1;min-width:0}' +
+        '.pv-sw{display:flex;gap:4px;margin-left:auto}.pv-sw button{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}.pv-sw button.on{background:#111827;color:#fff;border-color:#111827}' +
+        '.pv-stage{flex:1;min-height:0;display:flex;justify-content:center;overflow:hidden}#pvFrame{border:0;background:#fff;width:100%;height:100%;box-shadow:0 0 0 1px #e5e7eb}' +
+        '</style></head><body><div class="pv-head"><h1>WordPressプレビュー（疑似）</h1><span class="muted" id="pvTtl"></span><span class="muted">改行は Shift+Enter</span><span id="pvState"></span>' +
+        '<span class="pv-sw"><button type="button" class="on" data-w="pc">パソコン幅</button><button type="button" data-w="sp">スマホ幅</button></span></div>' +
+        '<div class="pv-stage"><iframe id="pvFrame" title="WordPressプレビュー"></iframe></div>' +
+        '<scr' + 'ipt>(' + pvTabScript.toString() + ')();</scr' + 'ipt></body></html>');
+      d.close();
+    }
+    d.getElementById('pvTtl').textContent = cur.title || '';
+    d.getElementById('pvTtl').setAttribute('data-id', cur.id);
+    d.title = 'プレビュー：' + (cur.title || '');
+    return !!d.getElementById('pvFrame');
+  } catch (e) { return false; }
+}
+/** プレビューのタブの中で動く処理。直した文字・「編集画面で開く」は、開いたエディター（opener）へ記事の id つきで渡す */
+function pvTabScript() {
+  function O() { try { return window.opener && !window.opener.closed && window.opener.pvTabEdit ? window.opener : null; } catch (e) { return null; } }
+  function id() { return document.getElementById('pvTtl').getAttribute('data-id'); }
+  function say(m) { document.getElementById('pvState').textContent = m; }
+  window.pvSetW = function (w) {
+    document.querySelectorAll('[data-w]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-w') === w); });
+    document.getElementById('pvFrame').style.width = w === 'sp' ? '390px' : '100%';
+  };
+  document.querySelectorAll('[data-w]').forEach(function (b) { b.addEventListener('click', function () { var w = b.getAttribute('data-w'); window.pvSetW(w); var o = O(); if (o) o.pvWidth = w; }); });
+  window.previewEdit = function (pi, kind, html, text) {
+    var o = O(); if (!o) { say('エディターのタブが閉じられたため、ここで直した所は本文に入りません'); return false; }
+    var r = o.pvTabEdit(id(), pi, kind, html, text, window);
+    if (r === 'other') say('エディターで別の記事を開いているため、ここで直した所は本文に入りません。エディターでこの記事を開き直して、もう一度「WordPressプレビュー」を押してください');
+    return r === true;
+  };
+  window.previewJump = function (pi) {
+    var o = O(); if (!o) { say('エディターのタブが閉じられています'); return; }
+    if (o.pvTabJump(id(), pi) === 'other') { say('エディターで別の記事を開いています'); return; }
+    try { o.focus(); } catch (e) { }
+    say('エディターのタブで、その段落を黄色く光らせました');
+  };
+  // このタブに戻ってきたら、エディターの今の本文で描き直す（エディターで直した分が出る）
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') return; var o = O(); if (o) { try { o.pvTabRefresh(id(), window); } catch (e) { } } });
+}
+/** タブから：記事が同じときだけ本文に入れる */
+function pvTabEdit(id, pi, kind, html, text, w) {
+  if (!cur || String(cur.id) !== String(id)) return 'other';
+  pvWin = w; pvTabId = cur.id;
+  return previewEdit(pi, kind, html, text);
+}
+function pvTabJump(id, pi) {
+  if (!cur || String(cur.id) !== String(id)) return 'other';
+  previewJump(pi); return true;
+}
+function pvTabRefresh(id, w) {
+  if (!cur || String(cur.id) !== String(id)) return;
+  pvWin = w; pvTabId = cur.id; renderPreview();
 }
 function pvSetWidth(w) { pvWidth = w; document.querySelectorAll('#m-preview [data-w]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-w') === w); }); document.getElementById('pvFrame').style.width = w === 'sp' ? '390px' : '100%'; }
 function pvAttr(s) { return esc(s).replace(/'/g, '&#39;'); }
@@ -2229,8 +2304,21 @@ function previewDoc() {
     '<scr' + 'ipt>(' + pvFrameScript.toString() + ')();</scr' + 'ipt></body></html>';
 }
 function renderPreview() {
-  var f = document.getElementById('pvFrame'); if (!f || !cur) return;
-  f.srcdoc = previewDoc(); pvSetWidth(pvWidth);
+  if (!cur) return;
+  var html = null;
+  if (document.getElementById('m-preview').classList.contains('show')) {
+    var f = document.getElementById('pvFrame'); html = previewDoc(); f.srcdoc = html; pvSetWidth(pvWidth);
+  }
+  if (pvTabAlive() && String(pvTabId) === String(cur.id)) {
+    try {
+      var tf = pvWin.document.getElementById('pvFrame'), y = 0;
+      try { y = tf.contentWindow.scrollY || 0; } catch (e) { }
+      tf.onload = function () { try { tf.contentWindow.scrollTo(0, y); } catch (e) { } };
+      tf.srcdoc = html || previewDoc();
+      pvWin.document.getElementById('pvTtl').textContent = cur.title || '';
+      if (pvWin.pvSetW) pvWin.pvSetW(pvWidth);
+    } catch (e) { }
+  }
 }
 /** プレビュー用：本文のかたまりごとに、編集画面で何番目かの印（<!--pi:番号-->）を付けて WordPress に送る形にする */
 function previewWpHtml() {
@@ -2281,7 +2369,7 @@ function pvFrameScript() {
 function previewEdit(pi, kind, html, text) {
   var el = document.getElementById('doc').children[pi];
   var okType = el && (kind === 'balloon' ? el.classList.contains('balloon') : el.tagName === kind);
-  if (!okType) { document.getElementById('pvState').textContent = '本文の並びが変わっていたので、直した所を入れられませんでした。描き直したので、もう一度直してください'; renderPreview(); return false; }
+  if (!okType) { pvSetState('本文の並びが変わっていたので、直した所を入れられませんでした。描き直したので、もう一度直してください'); renderPreview(); return false; }
   var t = document.createElement('div'); t.innerHTML = html;
   t.querySelectorAll('.swl-format-1').forEach(function (x) { var b = document.createElement('b'); b.innerHTML = x.innerHTML; x.replaceWith(b); });
   t.querySelectorAll('.swl-marker').forEach(function (x) { x.className = 'marker'; });
@@ -2292,7 +2380,7 @@ function previewEdit(pi, kind, html, text) {
   st.snapshot = st.snapshot || 'WordPressプレビューで直す前';
   docChanged();
   var now = new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16);
-  document.getElementById('pvState').textContent = '直した所を本文に入れました（' + now + '）。自動で保存します';
+  pvSetState('直した所を本文に入れました（' + now + '）。自動で保存します');
   return true;
 }
 /** 「編集画面で開く」：そのかたまりを編集画面で見せる（番号で探す。見つからなければ文字で探す） */
