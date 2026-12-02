@@ -897,7 +897,7 @@ body:has(#v-editor.active) .side-nav-item { justify-content: center; padding: 12
 <div id="toast"></div>
 <script>
 // ===== ブログエディター（第1段階） =====
-var APP_VERSION = 'v2.15.0（2026-12-02 WordPressプレビューを新しいタブで開く）';
+var APP_VERSION = 'v2.15.1（2026-12-02 送る前の確認の文を、リライトと下書きで分けた・Search Console の登録リクエストの案内）';
 var GAS_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycby9v4PW9op-Nx58BaRsGwk__KWzLecZtNQR7N5lu_N9O3nKQYRQhubBlQAQLf1WytWHWw/exec';
 var GAS_URL = (new URLSearchParams(location.search).get('gas')) || GAS_URL_DEFAULT;
 var STEP_NAMES = ['原稿入力中', '編集中', '編集中', '編集中', '仕上げチェック中', '送信準備中'];
@@ -1693,8 +1693,18 @@ function pickCommentText(text) {
 function renderSentInfo() {
   var el = document.getElementById('sentInfo');
   var rw = cur.content.rewrite;
-  if (rw) { el.innerHTML = '公開中の記事 #' + rw.wpId + ' のリライト' + (cur.status === 'sent' ? '：書き換え済み（もう一度送ると、また書き換えます）' : '：まだ書き換えていません') + '　<a href="' + esc(rw.link) + '" target="_blank" rel="noopener">公開ページを開く</a>　<a href="' + esc(wpAdminUrl(rw.wpId)) + '" target="_blank" rel="noopener">WordPressで開く（リビジョンで元に戻せます）</a>' + (cur.sendCheck ? '<div class="stale-warn">' + esc(cur.sendCheck) + '</div>' : ''); return; }
-  el.innerHTML = cur.wpId ? 'WordPress 下書き #' + cur.wpId + ' に送信済み（もう一度送ると、その下書きを更新します）' + (cur.sendCheck ? '<div class="stale-warn">' + esc(cur.sendCheck) + '</div>' : '') : '';
+  if (rw) { el.innerHTML = '公開中の記事 #' + rw.wpId + ' のリライト' + (cur.status === 'sent' ? '：書き換え済み（もう一度送ると、また書き換えます）' : '：まだ書き換えていません') + '　<a href="' + esc(rw.link) + '" target="_blank" rel="noopener">公開ページを開く</a>　<a href="' + esc(wpAdminUrl(rw.wpId)) + '" target="_blank" rel="noopener">WordPressで開く（リビジョンで元に戻せます）</a>' + (cur.status === 'sent' ? scHintHtml() : '') + (cur.sendCheck ? '<div class="stale-warn">' + esc(cur.sendCheck) + '</div>' : ''); return; }
+  el.innerHTML = cur.wpId ? 'WordPress 下書き #' + cur.wpId + ' に送信済み。まだ公開されていません。公開するときは <a href="' + esc(wpAdminUrl(cur.wpId)) + '" target="_blank" rel="noopener">WordPressで開く</a> から「公開」を押してください（もう一度送ると、その下書きを更新します）' + scHintHtml() + (cur.sendCheck ? '<div class="stale-warn">' + esc(cur.sendCheck) + '</div>' : '') : '';
+}
+// v2.15.1（2026-12-02 川上さん決定＝案イ）：公開・書き換えのあとに Search Console の URL 検査で「インデックス登録をリクエスト」を押す。
+// ツールは案内だけ。やり方を忘れたときにジョブス（Claude）へそのまま貼れる文をコピーできるようにする（手順の正本は 引き継ぎ_BlogEditor.md 5-8）
+function scAskText() {
+  var rw = cur.content.rewrite, t = cur.title || '';
+  if (rw) return 'ブログエディターのリライトで、公開中の記事を書き換えました（WordPress #' + rw.wpId + '・題名「' + t + '」・URL ' + rw.link + '）。Search Console の URL 検査で「インデックス登録をリクエスト」を押すやり方を、順番に教えてください。';
+  return 'ブログエディターから送った下書きを WordPress で公開しました（WordPress #' + cur.wpId + '・題名「' + t + '」）。Search Console の URL 検査で「インデックス登録をリクエスト」を押すやり方を、順番に教えてください。';
+}
+function scHintHtml() {
+  return '<div class="sc-hint" style="margin-top:6px">' + (cur.content.rewrite ? '書き換えたら' : '公開したら') + '、Search Console の URL 検査で「インデックス登録をリクエスト」を押してください。<button type="button" class="btn-ghost btn-sm" id="btnScAsk" onclick="copyText(scAskText(), \'やり方を聞く文をコピーしました。ジョブスに貼ってください\')">やり方を聞く文をコピー</button></div>';
 }
 /** 本文 → WordPress（SWELL）用のHTML */
 // WordPressに送る本文：段落・見出し・リスト・表・吹き出しを、ブロックエディタのブロックの形にする（クラシックブロックにならないように）
@@ -1893,9 +1903,11 @@ function openSend() {
   if (rw) {
     html += '<div class="grp-title" style="margin-top:8px"><span class="badge b-red">公開中</span><span>送ると、公開中の記事 #' + rw.wpId + ' がすぐに書き換わります（URL・公開日・作者・スラッグは変えません）。元に戻すときは WordPress のリビジョンを使います</span></div>';
     html += rwDiffHtml();
-    html += '<label class="chk"><input type="checkbox" class="must" onchange="chkSend()"><span>公開中のページがすぐ変わることを確認した</span></label>';
+    html += '<label class="chk"><input type="checkbox" class="must" onchange="chkSend()"><span>この内容で、公開中のページをすぐ書き換えてよい</span></label>';
+    html += '<div class="muted" style="margin-top:6px">・書き換えたら、Search Console の URL 検査で「インデックス登録をリクエスト」を押してください</div>';
     html += '<div class="muted" style="margin-top:6px">送り先：公開中の記事 #' + rw.wpId + '（<a href="' + esc(rw.link) + '" target="_blank" rel="noopener">公開ページ</a>）／カテゴリ：' + esc(catName) + '</div>';
-  } else html += '<div class="muted" style="margin-top:6px">送り先：WordPress の下書き（' + (cur.wpId ? '#' + cur.wpId + ' を更新' : '新規') + '）／作者：川上／カテゴリ：' + esc(catName) + '</div>';
+  } else html += '<div class="grp-title" style="margin-top:8px"><span class="badge b-gray">下書き</span><span>WordPress に下書きとして送ります。まだ公開はされず、読む人には見えません。公開するときは、WordPress でこの下書きを開いて「公開」を押してください。公開したら、Search Console の URL 検査で「インデックス登録をリクエスト」を押してください</span></div>' +
+    '<div class="muted" style="margin-top:6px">送り先：WordPress の下書き（' + (cur.wpId ? '#' + cur.wpId + ' を更新' : '新規') + '）／作者：川上／カテゴリ：' + esc(catName) + '</div>';
   document.getElementById('sendH').textContent = rw ? '公開中の記事を書き換える前の確認' : 'WordPressに下書きを送る前の確認';
   b.innerHTML = html; resetSendFoot(); chkSend(); openModal('m-send');
 }
@@ -3007,7 +3019,7 @@ function applyBoxEdit(undo) {
   closeModal('m-box');
 }
 function maxBoxN() { return Object.keys((cur && cur.content.boxes) || {}).reduce(function (m, k) { return Math.max(m, Number(k) || 0); }, 0); }
-function wpAdminUrl(id) { var o = ''; try { o = new URL(cur.content.rewrite.link).origin; } catch (e) { } return o + '/wp-admin/post.php?post=' + id + '&action=edit'; }
+function wpAdminUrl(id) { var o = PV_SITE; try { o = new URL(cur.content.rewrite.link).origin; } catch (e) { } return o + '/wp-admin/post.php?post=' + id + '&action=edit'; }
 function jpDate(at) { var m = /(\d{4})-(\d{2})-(\d{2})/.exec(String(at || '')); var d = m ? [m[1], Number(m[2]), Number(m[3])] : (function () { var t = new Date(Date.now() + 9 * 3600e3).toISOString(); return [t.slice(0, 4), Number(t.slice(5, 7)), Number(t.slice(8, 10))]; })(); return d[0] + '年' + d[1] + '月' + d[2] + '日'; }
 // 仕上げチェックで本文に入れた案のうち、出典つきのもの（同じURLは1つに）
 function usedSources() {
